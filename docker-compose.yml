@@ -1,0 +1,69 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file: .env.example
+    depends_on:
+      - postgres
+      - redis
+    ports:
+      - "8000:8000"
+    command: uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --reload
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    env_file: .env.example
+    depends_on:
+      - postgres
+      - redis
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    command: celery -A app.celery_app.celery_app worker --loglevel=INFO --concurrency=1 --queues=gpu
+
+  flower:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    env_file: .env.example
+    depends_on:
+      - redis
+      - worker
+    ports:
+      - "5555:5555"
+    command: celery -A app.celery_app.celery_app flower --port=5555
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pose
+      POSTGRES_USER: pose
+      POSTGRES_PASSWORD: pose
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+
+volumes:
+  postgres_data:
